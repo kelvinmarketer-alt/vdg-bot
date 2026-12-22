@@ -1,0 +1,38 @@
+name: VDG Sync Ads (GG + FB)
+
+# Ghi chi tiêu Google + Facebook theo ngày vào tab ẩn raw_gg_fb.
+# 2 sheet "Báo cáo năm 2027" lấy số từ đó. Không gửi Telegram.
+on:
+  schedule:
+    - cron: "15 0,5,11 * * *"   # 7h15, 12h15, 18h15 giờ VN (3 nhịp vì cron GitHub hay lỡ)
+  workflow_dispatch:
+    inputs:
+      days_back:
+        description: "Kéo lại Facebook bao nhiêu ngày (mặc định 10)"
+        required: false
+
+concurrency: raw-gg-fb
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q gspread google-auth
+      - name: Write service account
+        env:
+          GSA_JSON: ${{ secrets.GSA_JSON }}
+        run: echo "$GSA_JSON" > gsa.json
+      - name: Sync
+        env:
+          META_ACCESS_TOKEN: ${{ secrets.META_ACCESS_TOKEN }}
+          META_AD_ACCOUNT_ID: ${{ secrets.META_AD_ACCOUNT_ID }}
+          FB_DAYS_BACK: ${{ github.event.inputs.days_back }}
+        run: python nhat_ky_ads.py
+      - name: Cleanup
+        if: always()
+        run: rm -f gsa.json

@@ -20,8 +20,6 @@ sys.stdout.reconfigure(encoding="utf-8")
 
 # === CONFIG ===
 SHEET_ID = "15mOavpjqao7oR3a8NbGILi70Kj4gW-gAhtGJjiEABqA"
-TAB_BAC = "Báo cáo năm 2026 - miền bắc"
-TAB_NAM = "Báo cáo năm 2026 - miền nam"
 HEADER_ROW = 2
 RAW_TAB = "raw_ads_data"
 GSA_PATH = "gsa.json"
@@ -127,6 +125,7 @@ parser = argparse.ArgumentParser(description="VDG weekly report")
 parser.add_argument("--from", dest="from_date", help="dd/mm/yyyy (override)")
 parser.add_argument("--to", dest="to_date", help="dd/mm/yyyy (override)")
 parser.add_argument("-y", "--yes", action="store_true", help="Bỏ qua confirm, ghi luôn")
+parser.add_argument("--dry-run", action="store_true", help="Chạy thử: không ghi sheet, không gửi Telegram")
 parser.add_argument("--force", action="store_true", help="Bỏ qua state, gửi báo cáo bất kể đã gửi chưa")
 args = parser.parse_args()
 
@@ -143,6 +142,14 @@ else:
     ngay_bd = datetime.combine(last_monday, datetime.min.time())
     ngay_kt = datetime.combine(last_sunday, datetime.min.time())
     print(f"→ Auto-detect tuần trước (chạy hôm nay: {today.strftime('%a %d/%m/%Y')})")
+
+# Tuần vắt qua Tết dương: phần từ 1/1 thuộc sổ năm sau (T1/W1) → sổ năm cũ chỉ tính đến 31/12
+vat_nam = ngay_bd.year != ngay_kt.year
+if vat_nam:
+    ngay_kt = datetime(ngay_bd.year, 12, 31)
+
+TAB_BAC = f"Báo cáo năm {ngay_bd.year} - miền bắc"
+TAB_NAM = f"Báo cáo năm {ngay_bd.year} - miền nam"
 
 ngay_bd_str = ngay_bd.strftime("%d/%m/%Y")
 ngay_kt_str = ngay_kt.strftime("%d/%m/%Y")
@@ -173,6 +180,19 @@ all_rows = ws_raw.get_all_values()
 if len(all_rows) < 2:
     print(f"❌ Tab '{RAW_TAB}' trống. Chạy Google Ads Script trước.")
     sys.exit(1)
+
+if vat_nam:
+    # raw_ads_data là tổng 7 ngày, không cắt được → cộng từ nhật ký theo ngày
+    from nhat_ky_ads import log_ws, read_log, serial
+    tu, den = serial(ngay_bd.date()), serial(ngay_kt.date())
+    gom = {}
+    for r in read_log(log_ws(sh)):
+        if r[1] == "Google" and tu <= r[0] <= den:
+            gom[(r[6], r[7])] = gom.get((r[6], r[7]), 0) + int(r[4])
+    if not gom:
+        print("❌ Nhật ký raw_gg_fb chưa có số cho tuần này")
+        sys.exit(1)
+    all_rows = [["campaign", "ad_group", "cost"]] + [[c, a, str(v)] for (c, a), v in gom.items()]
 
 header_raw = all_rows[0]
 data_rows = all_rows[1:]
@@ -321,7 +341,7 @@ def ghi_mien(mien_label, tab_name):
         if r.nhom_sp == "Khác":
             print(f"  ⚠️ Bỏ qua 'Khác' ({r.cost:,.0f}đ)")
             continue
-        target = next((ri for ri, n in matching_rows if n == r.nhom_sp), None)
+        target = next((ri for ri, n in matching_rows if norm(n) == norm(r.nhom_sp)), None)
         if target is None:
             print(f"  ⚠️ Không thấy hàng nhóm '{r.nhom_sp}' trong tuần này")
             continue
@@ -369,11 +389,17 @@ def ghi_doanh_thu_dates(tab_name):
     print(f"  ✓ Doanh thu hàng {target_row}: ngày {ngay_bd_short} → {ngay_kt_short}")
 
 
-ghi_mien("Bắc", TAB_BAC)
-ghi_mien("Nam", TAB_NAM)
-print("\n--- Ghi Ngày BĐ/KT vào phần Doanh thu ---")
-ghi_doanh_thu_dates(TAB_BAC)
-ghi_doanh_thu_dates(TAB_NAM)
+if args.dry_run:
+    print("\n→ Chạy thử: không ghi sheet")
+elif ngay_bd.year >= 2027:
+    # Sheet từ 2027: chi tiêu + ngày tháng là công thức/điền sẵn, lấy từ raw_gg_fb → bot không ghi đè
+    print("\n→ Sheet 2027 trở đi tự lấy chi tiêu từ raw_gg_fb, bot tuần không ghi")
+else:
+    ghi_mien("Bắc", TAB_BAC)
+    ghi_mien("Nam", TAB_NAM)
+    print("\n--- Ghi Ngày BĐ/KT vào phần Doanh thu ---")
+    ghi_doanh_thu_dates(TAB_BAC)
+    ghi_doanh_thu_dates(TAB_NAM)
 print(f"\n✓ Sheet đã update: https://docs.google.com/spreadsheets/d/{SHEET_ID}")
 
 
@@ -420,6 +446,7 @@ def read_conversions(tab_name, target_thang, target_tuan):
         "thang": find_col_nth(header, "tháng", 2),
         "tuan": find_col_nth(header, "tuần", 2),
         "nhom": find_col_nth(header, "nhóm sp", 1),
+        "kenh": find_col_nth(header, "kênh", 1),  # chỉ có từ sheet 2027
         "total": find_col_nth(header, "tổng data nhóm", 1),
         "form": find_col_nth(header, "form", 1),
         "hotline": find_col_nth(header, "hotline", 1),
@@ -447,6 +474,9 @@ def read_conversions(tab_name, target_thang, target_tuan):
         nhom = row[idx["nhom"] - 1].strip() if idx["nhom"] and idx["nhom"] <= len(row) else ""
         if not nhom:
             continue
+        if idx["kenh"] and row[idx["kenh"] - 1].strip() != "Google":
+            continue  # báo cáo tuần này là Google Ads; dòng Facebook không cộng vào CPA Google
+        nhom = next((n for n in NHOM_SP if norm(n) == norm(nhom)), nhom)
         result[nhom] = {
             k: parse_int(row[idx[k] - 1]) if idx[k] and idx[k] <= len(row) else 0
             for k in ["form", "hotline", "zalo", "mess", "total"]
@@ -551,8 +581,8 @@ by_mien = df.groupby("mien")["cost"].sum().to_dict()
 bac_pct = round(by_mien.get("Bắc", 0) / total_spend * 100, 1) if total_spend else 0
 nam_pct = round(by_mien.get("Nam", 0) / total_spend * 100, 1) if total_spend else 0
 summary_str = summary.to_string(index=False)
-short_bd = ngay_bd_str.replace("/2026", "")
-short_kt = ngay_kt_str.replace("/2026", "")
+short_bd = ngay_bd.strftime("%d/%m")
+short_kt = ngay_kt.strftime("%d/%m")
 
 
 # --- Format helpers ---
@@ -834,6 +864,21 @@ print(f"  State: initial={state.get('initial_sent_at') or '(empty)'}, "
 print(f"\n→ Đọc conversions + revenue từ 2 sheet báo cáo...")
 conv_bac = read_conversions(TAB_BAC, thang, tuan_trong_thang)
 conv_nam = read_conversions(TAB_NAM, thang, tuan_trong_thang)
+
+
+def don_ve_bao_bi(mien_label, conv):
+    """Sếp chốt 22/12/2026: nhóm không chi mà có data → data đó đến từ quảng cáo Bao bì."""
+    for nhom, v in conv.items():
+        if nhom != "Bao bì" and v["total"] > 0 and cost_for(mien_label, nhom) == 0:
+            bb = conv.get("Bao bì")
+            if bb:
+                for k in v:
+                    bb[k] += v[k]
+                    v[k] = 0
+
+
+don_ve_bao_bi("Bắc", conv_bac)
+don_ve_bao_bi("Nam", conv_nam)
 total_conv_bac = sum(v["total"] for v in conv_bac.values())
 total_conv_nam = sum(v["total"] for v in conv_nam.values())
 
@@ -875,7 +920,7 @@ now_str = datetime.now(zoneinfo.ZoneInfo("Asia/Ho_Chi_Minh")).strftime("%Y-%m-%d
 # 1. Force: luôn gửi
 # 2. Initial chưa gửi + không có data: gửi initial
 # 3. Có data mới (flip): gửi báo cáo cập nhật
-need_send = args.force or any_new or (not state_initial and not has_conv and not has_rev)
+need_send = args.dry_run or args.force or any_new or (not state_initial and not has_conv and not has_rev)
 
 if need_send:
     new_flags = {
@@ -890,7 +935,9 @@ if need_send:
     else:
         msg = build_full_msg(new_flags=new_flags)
 
-    if send_telegram(msg):
+    if args.dry_run:
+        print("\n" + msg)
+    elif send_telegram(msg):
         update_kwargs = {"last_check_at": now_str}
         # Lần đầu — populate metadata
         if not state:

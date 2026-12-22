@@ -159,6 +159,11 @@ def fb_pull_and_write(sh):
         e[1] += extract_messages(r.get("actions"))
     agg = {k: v for k, v in agg.items() if v[0] > 0 or v[1] > 0}
 
+    # Tab FB 2026 chỉ chứa năm 2026 (cột Ngày không có năm → ghi 2027 sẽ đè lẫn).
+    # Từ 01/01/2027 số Facebook nằm ở tab raw_gg_fb (nhat_ky_ads.py) và 2 sheet báo cáo năm.
+    nam_2026 = {dmy(r["date_start"]) for r in rows if r["date_start"] < "2027-01-01"}
+    ghi = {k: v for k, v in agg.items() if k[0] in nam_2026}
+
     ws = sh.worksheet(FB_TAB)
     existing = with_retry(lambda: ws.get_all_values())
     idx, last = {}, 1
@@ -168,7 +173,7 @@ def fb_pull_and_write(sh):
             if len(row) >= 2:
                 idx[(row[0].strip(), row[1].strip())] = i
     updates, nxt = [], last + 1
-    for (d, p), (sp, ms) in sorted(agg.items(), key=lambda kv: (kv[0][0], kv[0][1])):
+    for (d, p), (sp, ms) in sorted(ghi.items(), key=lambda kv: (kv[0][0], kv[0][1])):
         cost = round(sp / ms) if ms > 0 else ""
         r_ = idx.get((d, p))
         if r_ is None:

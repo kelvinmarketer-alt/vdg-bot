@@ -12,6 +12,16 @@ on:
         description: 'Gửi lại Telegram dù state đã gửi (bỏ qua dedup)'
         type: boolean
         default: false
+      dry_run:
+        description: 'Chạy thử: chỉ in ra, không ghi sheet, không gửi Telegram'
+        type: boolean
+        default: false
+      tu_ngay:
+        description: 'Từ ngày dd/mm/yyyy (trống = tuần trước)'
+        required: false
+      den_ngay:
+        description: 'Đến ngày dd/mm/yyyy'
+        required: false
 
 jobs:
   report:
@@ -42,7 +52,16 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           PYTHONIOENCODING: utf-8
-        run: python vdg_report.py -y ${{ (github.event_name == 'workflow_dispatch' && inputs.force) && '--force' || '' }}
+          FORCE: ${{ inputs.force }}
+          DRY: ${{ inputs.dry_run }}
+          TU: ${{ inputs.tu_ngay }}
+          DEN: ${{ inputs.den_ngay }}
+        run: |
+          args=(-y)
+          [ "$FORCE" = "true" ] && args+=(--force)
+          [ "$DRY" = "true" ] && args+=(--dry-run)
+          [ -n "$TU" ] && [ -n "$DEN" ] && args+=(--from "$TU" --to "$DEN")
+          python vdg_report.py "${args[@]}"
 
       - name: Cleanup credentials
         if: always()

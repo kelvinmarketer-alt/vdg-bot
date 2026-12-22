@@ -1,0 +1,43 @@
+name: VDG Tạo sheet báo cáo năm
+
+# Chạy tay. tao = tạo mới (tab có rồi thì dừng) · lam-lai = làm lại khi chưa ai điền · thu = thử công thức bằng số giả rồi xoá
+on:
+  workflow_dispatch:
+    inputs:
+      nam:
+        description: "Năm"
+        required: true
+      che_do:
+        type: choice
+        options: [tao, lam-lai, thu]
+        default: tao
+
+concurrency: raw-gg-fb
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q gspread google-auth
+      - name: Write service account
+        env:
+          GSA_JSON: ${{ secrets.GSA_JSON }}
+        run: echo "$GSA_JSON" > gsa.json
+      - name: Run
+        env:
+          NAM: ${{ inputs.nam }}
+          CHE_DO: ${{ inputs.che_do }}
+        run: |
+          case "$CHE_DO" in
+            tao) python tao_sheet_nam.py --nam "$NAM" ;;
+            lam-lai) python tao_sheet_nam.py --nam "$NAM" --lam-lai ;;
+            thu) python tao_sheet_nam.py --nam "$NAM" --thu ;;
+          esac
+      - name: Cleanup
+        if: always()
+        run: rm -f gsa.json
