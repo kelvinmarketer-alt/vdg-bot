@@ -443,7 +443,7 @@ class Tab:
             self.req.append({"updateDimensionProperties": {
                 "range": {"sheetId": self.sid, "dimension": "COLUMNS", "startIndex": i, "endIndex": i + 1},
                 "properties": {"pixelSize": w, "hiddenByUser": hide}, "fields": "pixelSize,hiddenByUser"}})
-        for a, b, px in ((0, 1, 28), (1, 2, 46), (2, nr, 22)):
+        for a, b, px in ((0, 1, 28), (1, 2, 60), (2, nr, 22)):
             self.req.append({"updateDimensionProperties": {
                 "range": {"sheetId": self.sid, "dimension": "ROWS", "startIndex": a, "endIndex": b},
                 "properties": {"pixelSize": px}, "fields": "pixelSize"}})
