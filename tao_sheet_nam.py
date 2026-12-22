@@ -337,7 +337,7 @@ class Tab:
         # tiêu đề
         self.fmt(f"A1:{c['hdt']}1", bg=NAVY, fg="#FFFFFF", bold=True, sz=11)
         self.fmt(f"A2:{c['hdt']}2", bg=YEL, bold=True, wrap="WRAP")
-        for a, b in (("A", c["kt"]), (c["kenh"], c["tin"]), (c["n1"], c["n4"]), (c["dquy"], c["dt"]), (c["hquy"], c["hdt"])):
+        for a, b in (("A", "B"), (c["kenh"], c["tin"]), (c["n1"], c["n4"]), (c["dquy"], c["dt"]), (c["hquy"], c["hdt"])):
             self.merge(f"{a}1:{b}1")
         # vùng tuần
         self.fmt(f"{c['kenh']}{R0}:{c['tin']}{nr}", bg=GGBG)
